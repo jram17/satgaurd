@@ -17,7 +17,7 @@ import { TachiClient } from "@tachibtc/tachi-sdk-ts";
 // @ts-ignore
 const eccLib: any = ecc;
 
-const PRIV_HEX = "898ab704174bd61d2dcb5346447e4fcfdc06e479c8d25095f83c0c6c9602912d";
+const PRIV_HEX = process.env.PRIVATE_KEY!;
 const TACHI_RPC = "https://rpc-signet.tachibtc.com";
 const BTC_TXID = "a031f37e1c82ae334f2edf55d70bbb4f323aa5ab7d91549de74edeeeed61cfac";
 const DEPOSIT_AMOUNT_SATS = 30500n;

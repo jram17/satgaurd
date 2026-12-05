@@ -2,12 +2,15 @@
 out/
 cache/
 broadcast/
+
+# Environment — never commit secrets
 .env
+agent/.env
 
 # Node
 node_modules/
-dist/
 agent/node_modules/
+dist/
 
 # OS
 .DS_Store

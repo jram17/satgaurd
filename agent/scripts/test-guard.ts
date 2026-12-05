@@ -17,7 +17,7 @@ import {
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { ethers } from "ethers";
 
-const PRIV_HEX = "898ab704174bd61d2dcb5346447e4fcfdc06e479c8d25095f83c0c6c9602912d";
+const PRIV_HEX = process.env.PRIVATE_KEY!;
 const TACHI_RPC = "https://rpc-signet.tachibtc.com";
 const GUARD_ADDR = "0xf832471264d85fbc22c7ab83e0288834124010d7";
 const DEX_ADDR = "0x0e18e189ae4ef9bd2f39838049b2b9f92889cf16";

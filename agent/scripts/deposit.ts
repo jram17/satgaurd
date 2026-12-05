@@ -32,7 +32,7 @@ import { TachiClient } from "@tachibtc/tachi-sdk-ts";
 
 bitcoin.initEccLib(ecc);
 
-const PRIV_HEX = "898ab704174bd61d2dcb5346447e4fcfdc06e479c8d25095f83c0c6c9602912d";
+const PRIV_HEX = process.env.PRIVATE_KEY!;
 const TACHI_RPC = "https://rpc-signet.tachibtc.com";
 
 const privKey = Buffer.from(PRIV_HEX, "hex");

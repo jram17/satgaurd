@@ -1,33 +1,35 @@
-import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import { buildChainClient } from "./chain.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
-import { TOKEN_A, TOKEN_B } from "./abis.js";
 
-const TOOL: Anthropic.Tool = {
-  name: "submit_transaction",
-  description:
-    "Submit a transaction through the SatGuard policy guard on Tachi Signet. " +
-    "Returns status ('allowed' or 'rejected'), the transaction hash, and the decoded " +
-    "guard event (AllowedExecution or PolicyViolation with its on-chain reason string).",
-  input_schema: {
-    type: "object" as const,
-    properties: {
-      target: {
-        type: "string",
-        description: "Contract address to call (e.g. MockDEX address).",
+const TOOL: OpenAI.Chat.ChatCompletionTool = {
+  type: "function",
+  function: {
+    name: "submit_transaction",
+    description:
+      "Submit a transaction through the SatGuard policy guard on Tachi Signet. " +
+      "Returns status ('allowed' or 'rejected'), the transaction hash, and the decoded " +
+      "guard event (AllowedExecution or PolicyViolation with its on-chain reason string).",
+    parameters: {
+      type: "object",
+      properties: {
+        target: {
+          type: "string",
+          description: "Contract address to call (e.g. MockDEX address).",
+        },
+        function_signature: {
+          type: "string",
+          description: "Solidity function signature e.g. 'swap(address,address,uint256)'",
+        },
+        args: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Ordered args matching the signature. Addresses as 0x-hex, numbers as decimal strings.",
+        },
       },
-      function_signature: {
-        type: "string",
-        description: "Solidity function signature e.g. 'swap(address,address,uint256)'",
-      },
-      args: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "Ordered args matching the signature. Addresses as 0x-hex, numbers as decimal strings.",
-      },
+      required: ["target", "function_signature", "args"],
     },
-    required: ["target", "function_signature", "args"],
   },
 };
 
@@ -41,10 +43,14 @@ const COLORS = {
 };
 
 export async function runAgent(goal: string) {
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const client = new OpenAI({
+    apiKey: process.env.GROQ_API_KEY,
+    baseURL: "https://api.groq.com/openai/v1",
+  });
   const chain = buildChainClient();
 
-  const messages: Anthropic.MessageParam[] = [
+  const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
+    { role: "system", content: SYSTEM_PROMPT(process.env.DEX_ADDR!) },
     { role: "user", content: goal },
   ];
 
@@ -53,30 +59,26 @@ export async function runAgent(goal: string) {
   console.log(`${COLORS.yellow}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${COLORS.reset}\n`);
 
   for (let turn = 0; turn < 8; turn++) {
-    const resp = await client.messages.create({
-      model: "claude-opus-4-5",
+    const resp = await client.chat.completions.create({
+      model: "openai/gpt-oss-120b",
       max_tokens: 1024,
-      system: SYSTEM_PROMPT(process.env.DEX_ADDR!),
       tools: [TOOL],
+      tool_choice: "auto",
       messages,
     });
 
-    // print Claude's reasoning
-    for (const block of resp.content) {
-      if (block.type === "text" && block.text.trim()) {
-        console.log(`${COLORS.cyan}[Claude]${COLORS.reset} ${block.text.trim()}\n`);
-      }
+    const msg = resp.choices[0].message;
+
+    if (msg.content?.trim()) {
+      console.log(`${COLORS.cyan}[Agent]${COLORS.reset} ${msg.content.trim()}\n`);
     }
 
-    if (resp.stop_reason !== "tool_use") break;
+    if (!msg.tool_calls?.length) break;
 
-    // process all tool calls this turn
-    const toolResults: Anthropic.ToolResultBlockParam[] = [];
+    const toolResults: OpenAI.Chat.ChatCompletionToolMessageParam[] = [];
 
-    for (const block of resp.content) {
-      if (block.type !== "tool_use") continue;
-
-      const { target, function_signature, args } = block.input as {
+    for (const call of msg.tool_calls) {
+      const { target, function_signature, args } = JSON.parse(call.function.arguments) as {
         target: string;
         function_signature: string;
         args: string[];
@@ -102,14 +104,14 @@ export async function runAgent(goal: string) {
       }
 
       toolResults.push({
-        type: "tool_result",
-        tool_use_id: block.id,
+        role: "tool",
+        tool_call_id: call.id,
         content: JSON.stringify(result),
       });
     }
 
-    messages.push({ role: "assistant", content: resp.content });
-    messages.push({ role: "user", content: toolResults });
+    messages.push(msg);
+    messages.push(...toolResults);
   }
 
   console.log(`${COLORS.yellow}━━━ DONE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${COLORS.reset}\n`);
