@@ -1,3 +1,13 @@
+import {
+  TachiClient,
+  buildCallTx,
+  signEVMTx,
+  evmTxHash,
+  evmAddressFromPubKey,
+  maxGasFeeSats,
+  toBytes,
+} from "@tachibtc/tachi-sdk-ts";
+import { schnorr } from "@noble/curves/secp256k1.js";
 import { ethers } from "ethers";
 import { GUARD_ABI } from "./abis.js";
 
@@ -5,89 +15,120 @@ export interface TxResult {
   status: "allowed" | "rejected";
   txHash: string | null;
   event: "AllowedExecution" | "PolicyViolation";
-  reason?: string;      // set on rejection
+  reason?: string;
   selector?: string;
-  gasUsed?: string;     // set on success
+  gasUsed?: string;
 }
 
 const GUARD_IFACE = new ethers.Interface(GUARD_ABI);
 
 export function buildChainClient() {
-  const provider = new ethers.JsonRpcProvider(process.env.RPC_URL);
-  const wallet = new ethers.Wallet(process.env.PRIVATE_KEY!, provider);
-  const guard = new ethers.Contract(process.env.GUARD_ADDR!, GUARD_ABI, wallet);
+  const rpc = process.env.RPC_URL!;
+  const privKey = Buffer.from(process.env.PRIVATE_KEY!, "hex");
+  const pubKeyHex = Buffer.from(schnorr.getPublicKey(privKey)).toString("hex");
+  const client = new TachiClient({ baseUrl: rpc });
+  const signer = (sigHash: Uint8Array) => schnorr.sign(sigHash, privKey);
 
   async function execute(
     target: string,
     functionSignature: string,
     args: string[]
   ): Promise<TxResult> {
-    // ABI-encode calldata from signature + args
+    // ABI-encode calldata
     const iface = new ethers.Interface([`function ${functionSignature}`]);
     const fnName = functionSignature.split("(")[0];
-    const calldata = iface.encodeFunctionData(fnName, args);
+    const innerCalldata = iface.encodeFunctionData(fnName, args);
+    const calldata = GUARD_IFACE.encodeFunctionData("execute", [target, innerCalldata]);
 
-    const feeData = await provider.getFeeData();
-    // millisats/gas on Tachi — floor at 1
-    const gasPrice = feeData.gasPrice && feeData.gasPrice > 1n ? feeData.gasPrice : 1n;
+    // pick VTXOs
+    const { vtxos } = await client.getAddressVtxos(pubKeyHex);
+    const available = vtxos.filter((v: any) => !v.spent);
+    if (available.length === 0) throw new Error("No VTXOs available");
 
-    try {
-      const tx = await guard.execute(target, calldata, {
-        gasLimit: 900_000n,
-        gasPrice,
-      });
-      const receipt = await tx.wait();
-      const ev = parseLogs(receipt!.logs, "AllowedExecution");
-      return {
-        status: "allowed",
-        txHash: tx.hash,
-        event: "AllowedExecution",
-        selector: ev?.selector ?? null,
-        gasUsed: ev?.gasUsed?.toString() ?? null,
-      };
-    } catch (err: any) {
-      // tx reverted — ethers throws before giving logs, so re-fetch receipt by hash
-      const txHash: string | null =
-        err?.receipt?.hash ?? err?.transactionHash ?? null;
-
-      let ev = null;
-      if (txHash) {
-        const receipt = await provider.getTransactionReceipt(txHash);
-        ev = receipt ? parseLogs(receipt.logs, "PolicyViolation") : null;
-      }
-
-      return {
-        status: "rejected",
-        txHash,
-        event: "PolicyViolation",
-        reason: ev?.reason ?? decodeRevertReason(err),
-        selector: ev?.selector ?? null,
-      };
+    const GAS_LIMIT = 900_000n;
+    const feeSats = maxGasFeeSats({ gasLimit: GAS_LIMIT, gasPrice: 1n });
+    let inputSats = 0n;
+    const inputs: string[] = [];
+    for (const v of available) {
+      if (inputSats >= feeSats) break;
+      inputs.push(v.id);
+      inputSats += BigInt(v.amount);
     }
+    const change = inputSats - feeSats;
+
+    const nonce = await client.getEvmNonce(pubKeyHex);
+    const tx = buildCallTx({
+      inputs,
+      outputs: change > 0n ? [{ owner: pubKeyHex, amount: change }] : [],
+      pubKey: pubKeyHex,
+      nonce,
+      gasLimit: GAS_LIMIT,
+      gasPrice: 1n,
+      to: toBytes(process.env.GUARD_ADDR!),
+      data: toBytes(calldata),
+    });
+
+    const signed = await signEVMTx(tx, signer);
+    const txHash = await evmTxHash(signed);
+    await client.sendEvmTx(signed);
+
+    // wait for receipt
+    let receipt: any = null;
+    for (let i = 0; i < 30; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      try {
+        receipt = await client.getEvmReceipt(txHash);
+        break;
+      } catch (e: any) {
+        if (e.message?.includes("no evm receipt")) continue;
+        throw e;
+      }
+    }
+    if (!receipt) throw new Error(`Timeout waiting for receipt: ${txHash}`);
+
+    return parseReceipt(txHash, receipt);
   }
 
-  return { execute, wallet };
+  return { execute };
 }
 
-function parseLogs(logs: readonly ethers.Log[], eventName: string) {
+function parseReceipt(txHash: string, receipt: any): TxResult {
+  const logs = receipt.logs ?? [];
+
   for (const log of logs) {
     try {
-      const parsed = GUARD_IFACE.parseLog(log);
-      if (parsed?.name === eventName) return parsed.args;
+      const parsed = GUARD_IFACE.parseLog({
+        topics: log.topics ?? [],
+        data: log.data ?? "0x",
+      });
+      if (!parsed) continue;
+
+      if (parsed.name === "AllowedExecution") {
+        return {
+          status: "allowed",
+          txHash,
+          event: "AllowedExecution",
+          selector: parsed.args.selector,
+          gasUsed: parsed.args.gasUsed?.toString(),
+        };
+      }
+      if (parsed.name === "PolicyViolation") {
+        return {
+          status: "rejected",
+          txHash,
+          event: "PolicyViolation",
+          reason: parsed.args.reason,
+          selector: parsed.args.selector,
+        };
+      }
     } catch { /* not our event */ }
   }
-  return null;
-}
 
-function decodeRevertReason(err: any): string {
-  try {
-    const data: string = err?.data ?? err?.error?.data ?? "";
-    if (data && data.length > 10) {
-      return ethers.AbiCoder.defaultAbiCoder().decode(
-        ["string"],
-        "0x" + data.slice(10)
-      )[0];
-    }
-  } catch { /* ignore */ }
-  return err?.message ?? "unknown revert";
+  // fallback: no recognised event
+  return {
+    status: receipt.status === 1 ? "allowed" : "rejected",
+    txHash,
+    event: receipt.status === 1 ? "AllowedExecution" : "PolicyViolation",
+    reason: "no event decoded",
+  };
 }

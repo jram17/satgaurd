@@ -1,0 +1,14 @@
+{
+  "network": "tachi-signet",
+  "MockDEX": {
+    "address": "0x0e18e189ae4ef9bd2f39838049b2b9f92889cf16",
+    "txHash": "c5deaa81a519676def2d95ed1b0e931276a4b42e1049e144357cb41c9c6fa374"
+  },
+  "GuardedAgent": {
+    "address": "0xf832471264d85fbc22c7ab83e0288834124010d7",
+    "txHash": "fcc976e98e6fda749c47fd143be1edaadb839b5ba19559278afb29663a68fdf3"
+  },
+  "swapSelector": "0xdf791e50",
+  "quoteSelector": "0xb6466384",
+  "blockedSelector": "0xa9059cbb"
+}

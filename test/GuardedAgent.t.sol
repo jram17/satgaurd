@@ -9,16 +9,12 @@ contract GuardedAgentTest is Test {
     GuardedAgent guard;
     MockDEX dex;
 
-    address owner = address(this);
     address alice = address(0xA11CE);
-
-    // token addresses — just placeholders, MockDEX doesn't check them
     address T0 = address(0x1);
     address T1 = address(0x2);
 
-    bytes4 constant SWAP_SEL   = bytes4(keccak256("swap(address,address,uint256)"));
-    bytes4 constant QUOTE_SEL  = bytes4(keccak256("quote(address,address,uint256)"));
-    // a selector we'll globally block to simulate scenario 3
+    bytes4 constant SWAP_SEL    = bytes4(keccak256("swap(address,address,uint256)"));
+    bytes4 constant QUOTE_SEL   = bytes4(keccak256("quote(address,address,uint256)"));
     bytes4 constant BLOCKED_SEL = bytes4(keccak256("transfer(address,uint256)"));
 
     uint256 constant BIG_BUDGET = 10_000_000;
@@ -30,67 +26,66 @@ contract GuardedAgentTest is Test {
         guard.addAllowedTarget(address(dex), QUOTE_SEL);
     }
 
-    // ── helpers ──────────────────────────────────────────────────────────────
-
     function _swapCall(uint256 amount) internal view returns (bytes memory) {
         return abi.encodeWithSelector(SWAP_SEL, T0, T1, amount);
     }
 
-    // ── 1. allowed swap succeeds and emits AllowedExecution ─────────────────
+    // ── 1. allowed swap succeeds, emits AllowedExecution, returns ok=true ───
 
-    function test_AllowedSwap_Succeeds_EmitsAllowedExecution() public {
+    function test_AllowedSwap_ReturnsTrue_EmitsAllowedExecution() public {
         vm.expectEmit(true, true, false, false);
         emit GuardedAgent.AllowedExecution(address(dex), SWAP_SEL, 0);
 
-        guard.execute(address(dex), _swapCall(100));
+        (bool ok,) = guard.execute(address(dex), _swapCall(100));
+        assertTrue(ok);
         assertEq(dex.totalSwaps(), 1);
     }
 
-    // ── 2. not-allowed target+selector emits PolicyViolation then reverts ───
+    // ── 2. not-allowed target+selector emits PolicyViolation, returns ok=false
 
-    function test_NotAllowed_EmitsPolicyViolation_ThenReverts() public {
+    function test_NotAllowed_ReturnsFalse_EmitsPolicyViolation() public {
         address rando = address(0xDEAD);
         bytes memory data = abi.encodeWithSelector(SWAP_SEL, T0, T1, 100);
 
         vm.expectEmit(true, true, false, false);
         emit GuardedAgent.PolicyViolation(rando, SWAP_SEL, "target+selector not on allowlist");
 
-        vm.expectRevert("SatGuard: not allowed");
-        guard.execute(rando, data);
+        (bool ok,) = guard.execute(rando, data);
+        assertFalse(ok);
     }
 
-    // ── 3. globally blocked selector wins even if target is allowed ──────────
+    // ── 3. globally blocked selector wins even if target+selector is allowed ─
 
-    function test_BlockedSelector_EmitsPolicyViolation_ThenReverts() public {
-        guard.addAllowedTarget(address(dex), BLOCKED_SEL); // allowlist it — blocked should still win
+    function test_BlockedSelector_ReturnsFalse_EmitsPolicyViolation() public {
+        guard.addAllowedTarget(address(dex), BLOCKED_SEL);
         guard.addBlockedSelector(BLOCKED_SEL);
-
-        bytes memory data = abi.encodeWithSelector(BLOCKED_SEL, alice, 100);
 
         vm.expectEmit(true, true, false, false);
         emit GuardedAgent.PolicyViolation(address(dex), BLOCKED_SEL, "selector globally blocked");
 
-        vm.expectRevert("SatGuard: selector globally blocked");
-        guard.execute(address(dex), data);
+        (bool ok,) = guard.execute(address(dex), abi.encodeWithSelector(BLOCKED_SEL, alice, 100));
+        assertFalse(ok);
     }
 
-    // ── 4. THE THESIS TEST: downstream revert still emits PolicyViolation ───
-    // This is the whole project's load-bearing guarantee.
-    // MockDEX.swap reverts on amount=0; guard must catch it, emit, then re-revert.
+    // ── 4. THE THESIS TEST: downstream revert emits PolicyViolation ─────────
+    // MockDEX.swap reverts on amount=0. Guard catches it, emits, returns false.
+    // Transaction does NOT revert — event IS in the receipt.
 
-    function test_DownstreamRevert_EmitsPolicyViolation_TxStillReverts() public {
+    function test_DownstreamRevert_ReturnsFalse_EmitsPolicyViolation() public {
         vm.expectEmit(true, true, false, false);
         emit GuardedAgent.PolicyViolation(address(dex), SWAP_SEL, "target execution reverted");
 
-        vm.expectRevert(); // accepts any revert — MockDEX bubbles "MockDEX: zero amount"
-        guard.execute(address(dex), _swapCall(0)); // amount=0 triggers MockDEX require
+        (bool ok,) = guard.execute(address(dex), _swapCall(0)); // amount=0 triggers MockDEX require
+        assertFalse(ok);
+        // tx did NOT revert — event is in the receipt
+        assertEq(dex.totalSwaps(), 0); // no swap happened
     }
 
-    // ── 5. calldata too short reverts before selector slice ──────────────────
+    // ── 5. calldata too short returns false ──────────────────────────────────
 
-    function test_CalldataTooShort_Reverts() public {
-        vm.expectRevert("SatGuard: calldata too short");
-        guard.execute(address(dex), hex"aabbcc"); // 3 bytes
+    function test_CalldataTooShort_ReturnsFalse() public {
+        (bool ok,) = guard.execute(address(dex), hex"aabbcc");
+        assertFalse(ok);
     }
 
     // ── 6. non-owner admin calls revert ──────────────────────────────────────
@@ -108,30 +103,21 @@ contract GuardedAgentTest is Test {
         vm.stopPrank();
     }
 
-    // ── 7. callTarget is self-only ────────────────────────────────────────────
+    // ── 7. budget exceeded returns false, emits PolicyViolation ─────────────
 
-    function test_CallTarget_InternalOnly() public {
-        vm.expectRevert("SatGuard: internal only");
-        guard.callTarget(address(dex), _swapCall(100));
-    }
-
-    // ── 8. budget exceeded emits PolicyViolation ─────────────────────────────
-    // shortcut: budget is enforced post-execution, so the first over-budget tx runs once.
-
-    function test_BudgetExceeded_EmitsPolicyViolation() public {
-        guard.setSessionBudget(1); // 1 gas unit — any real call exceeds this
+    function test_BudgetExceeded_ReturnsFalse_EmitsPolicyViolation() public {
+        guard.setSessionBudget(1);
 
         vm.expectEmit(true, true, false, false);
         emit GuardedAgent.PolicyViolation(address(dex), SWAP_SEL, "session budget exceeded");
 
-        vm.expectRevert("SatGuard: budget exceeded");
-        guard.execute(address(dex), _swapCall(100));
+        (bool ok,) = guard.execute(address(dex), _swapCall(100));
+        assertFalse(ok);
     }
 
-    // ── 9. resetSession clears spent and bumps id ────────────────────────────
+    // ── 8. resetSession clears spent and bumps id ────────────────────────────
 
     function test_SessionReset_ClearsSpent_BumpsId() public {
-        // spend some gas
         guard.execute(address(dex), _swapCall(1));
         assertTrue(guard.sessionSpent() > 0);
 
