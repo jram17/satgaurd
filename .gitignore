@@ -1,0 +1,12 @@
+# Foundry
+out/
+cache/
+broadcast/
+.env
+
+# Node
+node_modules/
+dist/
+
+# OS
+.DS_Store
