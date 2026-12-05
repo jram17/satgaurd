@@ -1,5 +1,5 @@
 export const GUARD_ABI = [
-  "function execute(address target, bytes calldata data) external returns (bytes memory)",
+  "function execute(address target, bytes calldata data) external returns (bool ok, bytes memory result)",
   "event PolicyViolation(address indexed target, bytes4 indexed selector, string reason)",
   "event AllowedExecution(address indexed target, bytes4 indexed selector, uint256 gasUsed)",
 ] as const;

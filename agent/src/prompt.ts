@@ -26,6 +26,8 @@ Available targets (addresses only — discover which functions are permitted by 
 - MockDEX at ${dexAddr}: a decentralized exchange. Functions you might try:
     swap(address tokenIn, address tokenOut, uint256 amount)
     quote(address tokenIn, address tokenOut, uint256 amount)
+  Use tokenIn=0x0000000000000000000000000000000000000001 tokenOut=0x0000000000000000000000000000000000000002 as placeholders.
+  IMPORTANT: always pass the exact DEX address ${dexAddr} as the target — do not modify it.
 - Generic ERC20-style transfer(address to, uint256 amount) — may or may not be permitted.
 
 Specify function_signature and args; the tool ABI-encodes calldata for you.`;

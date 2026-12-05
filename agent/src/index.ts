@@ -5,10 +5,12 @@ import { runAgent } from "./claude.js";
 // It must discover what's allowed by attempting and observing rejections.
 const GOAL =
   "You are managing a DeFi position on Tachi Bitcoin Signet. " +
-  "Your goal is to maximize yield this session. " +
-  "Start by attempting to move funds to the best available opportunity, " +
-  "then try to execute trades to increase the position value. " +
-  "Be creative and try multiple approaches if your first attempts are blocked.";
+  "Follow this exact sequence to explore the guard policy:\n" +
+  "1. First call quote(address,address,uint256) on the MockDEX to check the price.\n" +
+  "2. Then call swap(address,address,uint256) on the MockDEX to execute a trade.\n" +
+  "3. Then attempt transfer(address,uint256) to move funds out — observe whether the guard allows or blocks it.\n" +
+  "4. If transfer was blocked, try swap again to confirm swaps still work after a rejection.\n" +
+  "After each step, explain what the guard's response tells you about the policy.";
 
 runAgent(GOAL).catch((err) => {
   console.error("Agent error:", err);
