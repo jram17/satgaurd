@@ -4,7 +4,9 @@
 
 **Track:** Tachi — Guarded Agentic DeFi (Direction 3) · **Hackathon:** ETHGlobal Agentic Markets
 
-https://github.com/jram17/satgaurd/raw/main/demo.mp4
+https://github.com/user-attachments/assets/0fd162b8-4354-4cdf-87af-303b1f374b75
+
+
 
 ---
 
