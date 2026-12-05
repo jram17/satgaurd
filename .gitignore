@@ -17,5 +17,14 @@ dist/
 
 # Brag / video output
 brag-output/
+demo-output/
+assets/
+skills-lock.json
 .claude/skills/
 .agents/skills/
+
+# Videos / scripts
+*.mp4
+*.mov
+*.aac
+script-paper*.md

@@ -32,12 +32,14 @@ The agent discovers limits by attempting actions, getting rejected, reasoning ab
 
 ## Live Deployments — Tachi Bitcoin Signet
 
-| Contract | Address | Tx Hash |
-|---|---|---|
-| **GuardedAgent** | [`0xf832471264d85fbc22c7ab83e0288834124010d7`](https://explorer-signet.tachibtc.com/address/0xf832471264d85fbc22c7ab83e0288834124010d7) | `fcc976e98e6fda749c47fd143be1edaadb839b5ba19559278afb29663a68fdf3` |
-| **MockDEX** | [`0x0e18e189ae4ef9bd2f39838049b2b9f92889cf16`](https://explorer-signet.tachibtc.com/address/0x0e18e189ae4ef9bd2f39838049b2b9f92889cf16) | `c5deaa81a519676def2d95ed1b0e931276a4b42e1049e144357cb41c9c6fa374` |
+| Contract | Address | Explorer | Deploy Tx |
+|---|---|---|---|
+| **GuardedAgent** | `0xf832471264d85fbc22c7ab83e0288834124010d7` | [View](https://explorer-signet.tachibtc.com/address/0xf832471264d85fbc22c7ab83e0288834124010d7) | `fcc976e98...` |
+| **MockDEX** | `0x0e18e189ae4ef9bd2f39838049b2b9f92889cf16` | [View](https://explorer-signet.tachibtc.com/address/0x0e18e189ae4ef9bd2f39838049b2b9f92889cf16) | `c5deaa81a...` |
 
 **Network:** Tachi Signet · **Chain ID:** `0x54434849` · **RPC:** `https://rpc-signet.tachibtc.com`
+
+> **Note:** The Tachi Signet block explorer may be intermittently unavailable during the hackathon window. Contracts are verifiable directly via the RPC — `eth_getCode` on either address returns non-empty bytecode, and the demo tx hashes above resolve with `eth_getTransactionReceipt`.
 
 **Allowed selectors configured on-chain:**
 - `swap(address,address,uint256)` → `0xdf791e50` ✅ whitelisted
